@@ -164,3 +164,38 @@ separation; it is not proof of live GitHub settings/environment enforcement. Loc
 Git and GitHub Actions behavior, full technical suites and an independent
 exact-candidate security review are required before calling the proposal ready.
 No real submission PRs are queried or reviewed by these tests.
+
+## One-time PR47 bootstrap recovery candidate — activation pending
+
+The site-only baseline candidate is exactly
+`72bdf6c014918b384d42caa3d67ba9a850ab1ac3` (PR47's two-parent merge), replacing
+`ccdddbb8d8a8d7983280bc8fd00ff06f3b142c34`. Its tree equals PR47 head
+`bbcb1506ff814e3eccc62e83736fd76b93a8af20`; no intervening main commit is exempted.
+This is a proposed explicit owner-reviewed bootstrap correction, not approval
+of that merge or permission to grandfather unapproved changes. PR47's native
+review list was empty at preparation. Technical agent review and chat authority
+are not a native exact-head APPROVE review, independent owner review of this
+baseline exception, settings activation, or production consent.
+
+Do not activate this candidate until the owner explicitly reviews the complete
+excluded PR47 delta and exact head/tree, accepts this single baseline correction,
+and the native-review and activation prerequisites above are resolved and verified.
+The missing original native approval must remain disclosed, not fabricated or
+silently deemed satisfied. A separate native trusted exact-head approval is
+required for the recovery PR; the independent-review/self-review rules still apply.
+Main protections, squash-only settings, protected production approval and credential
+isolation must be verified under separately authorized operations before merge.
+Publication and submission processing remain held; merging triggers deployment.
+
+The baseline excludes the audited merge itself, not the future recovery squash.
+A squash of a branch updated to current main is the first post-baseline commit;
+it must independently pass merged-PR provenance, current trusted exact-head review,
+and exact approved-tree checks. A direct push, another two-parent merge, a stale
+review, wrong tree, or unapproved earlier post-baseline commit still refuses.
+With no later commit the empty-history check still refuses. Never advance this
+baseline automatically or to the recovery commit. The verifier, shared tests,
+workflows, required checks and credential boundaries are unchanged.
+
+`node --test test/submission-gate-recovery.test.mjs` adds site-only config pinning
+and real synthetic Git topology with mocked API/reviews. Its synthetic approvals
+are not live GitHub success or approval of any real revision.
