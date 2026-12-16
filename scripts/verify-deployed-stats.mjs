@@ -62,7 +62,7 @@ const formatUpdate = value => `${formatDate(value)}, ${new Intl.DateTimeFormat('
 function expectedRender(s) {
   return {
     h1: ['Website traffic statistics'],
-    headings: ['Unique visitors', 'HTTP Requests', 'Window', 'Traffic by day', 'What these numbers mean', 'Fresh snapshot'],
+    headings: ['Traffic by month', 'Unique visitors', 'HTTP Requests', 'Window', 'Traffic by day', 'What these numbers mean', 'Fresh snapshot'],
     statusMessage: 'The latest update is current, though some daily figures may be missing.',
     metadata: [
       ['Reporting dates', `${formatDate(s.period.start)} to ${formatDate(s.period.end)} (UTC)`],

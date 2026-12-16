@@ -8,6 +8,7 @@ import * as runtime from 'astro/runtime/server/index.js';
 import { chromium } from 'playwright';
 import { completePeriod, projectCloudflare, publicStatsResponse, unavailableStats } from '../src/lib/public-stats.ts';
 import { validateStatsResponse, validateRenderedStats, verifyDeployedStats } from '../scripts/verify-deployed-stats.mjs';
+import { readTrafficMonths } from '../src/lib/stats-monthly.ts';
 import { edgeRow, edgeRaw } from './fixtures/edge-stats.mjs';
 
 const now = new Date('2026-10-06T12:00:00.000Z');
@@ -123,6 +124,7 @@ async function render(snapshot) {
     if (id === 'cloudflare:workers') return { env: { DB: {} } };
     if (id === '../layouts/BaseLayout.astro') return { __esModule: true, default: layout };
     if (id === '../lib/site') return { siteConfig: { name: 'Agent First Directory' } };
+    if (id === '../lib/stats-monthly') return { readTrafficMonths };
     if (id === '../lib/public-stats') return { readPublicStats: async () => snapshot };
     throw new Error('Unexpected test dependency');
   };

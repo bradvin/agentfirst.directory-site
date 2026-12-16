@@ -7,7 +7,7 @@ const now = new Date('2026-10-07T12:00:00Z');
 const period = completePeriod(now);
 const raw = () => edgeRaw([edgeRow(period.start, 40, 5), edgeRow(period.end, 60, 5)], 100, 7);
 function db(initial) {
-  return { raw: initial, writes: 0, prepare() { return { bind: value => ({ run: async () => { this.writes++; this.raw = value; } }), first: async () => this.raw ? { snapshot: this.raw } : null, run: async () => { if (this.raw) this.raw = JSON.stringify({ ...JSON.parse(this.raw), status: 'stale' }); } }; } };
+  return { raw: initial, writes: 0, prepare(sql) { if (sql.includes("public_request_history")) return { bind: () => ({ run: async () => {} }) }; return { bind: value => ({ run: async () => { this.writes++; this.raw = value; } }), first: async () => this.raw ? { snapshot: this.raw } : null, run: async () => { if (this.raw) this.raw = JSON.stringify({ ...JSON.parse(this.raw), status: 'stale' }); } }; } };
 }
 test('v2 completed UTC window, exact zone scope, separate no-dimension aggregate and bounded daily query', () => {
   assert.deepEqual(period, { start: '2026-09-07', end: '2026-10-06', timezone: 'UTC', days: 30 });
@@ -70,7 +70,14 @@ test('readiness fields/retention/page limits checked before totals and daily fet
 });
 test('three server-only queries; no weighting twice; failures retain last-good, old v1 failure unavailable', async () => {
   const store = db(); const requests = []; const env = { DB: store, ...fakeSourceEnv };
-  const fetcher = async (_url, init) => { requests.push(JSON.parse(init.body)); assert.equal(init.redirect, 'manual'); return Response.json(sourceResponse(requests.length, raw())); };
+  const fetcher = async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    assert.equal(init.redirect, 'manual');
+    const body = sourceResponse(requests.length, raw());
+    // This test exercises a zone whose source holds only the existing 30 days.
+    if (requests.length === 1) body.data.viewer.zones[0].settings.httpRequests1dGroups.notOlderThan = 30 * 86400;
+    return Response.json(body);
+  };
   assert.equal(await refreshPublicStats(env, now, fetcher), true); assert.equal(requests.length, 3);
   assert.equal(requests[1].variables.zoneTag, fakeSourceEnv.STATS_CF_ZONE_ID); assert.deepEqual(requests[1].variables, requests[2].variables);
   assert.equal(JSON.parse(store.raw).totals.requests, 100); assert.doesNotMatch(store.raw, /FAKE|accountTag|zoneTag/);

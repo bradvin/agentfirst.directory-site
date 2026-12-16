@@ -1,0 +1,5 @@
+CREATE TABLE public_request_history (
+  date TEXT NOT NULL PRIMARY KEY,
+  requests INTEGER NOT NULL CHECK (requests BETWEEN 0 AND 9007199254740991),
+  captured_at TEXT NOT NULL
+) STRICT;

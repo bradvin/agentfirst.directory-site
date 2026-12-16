@@ -47,6 +47,10 @@ async function agreement(snapshot) {
   })));
   assert.deepEqual(rows, [...snapshot.daily].reverse().map(day => ({ date: day.date, values: [count(day.uniqueVisitors), count(day.requests)] })));
   assert.equal(await page.locator('.stats-summary-card').count(), 3);
+  const monthly = page.getByRole('region', { name: 'Traffic by month' });
+  assert.equal(await monthly.getByRole('listitem').count(), 6);
+  assert.ok(await monthly.evaluate(node => node.scrollWidth <= node.clientWidth), 'Monthly chart fits the viewport');
+  assert.equal(await page.locator('.stats-shell > section').nth(1).getAttribute('aria-labelledby'), 'monthly-heading');
   assert.equal(await page.locator('.stats-shell > section').last().getAttribute('aria-labelledby'), 'snapshot-heading');
   assert.equal(await page.locator('.stats-metadata dt').filter({ hasText: /^Sampling$/ }).count(), 1);
 }
