@@ -46,12 +46,11 @@ async function renderSnapshot(snapshot) {
     if (id === "cloudflare:workers") return { env: { DB: db } };
     if (id === "../layouts/BaseLayout.astro") return { __esModule: true, default: layout };
     if (id === "../lib/site") return { siteConfig: { name: "Agent First Directory" } };
-    if (id === "../lib/stats-monthly") return { readTrafficMonths: async (binding, daily) => {
+    if (id === "../lib/stats-monthly") return { readTrafficMonths: async (binding) => {
       assert.equal(binding, db);
-      assert.equal(daily, snapshot.daily);
       return [
-        { month: "2026-09", requests: 0, reportedDays: 1, elapsedDays: 30, current: false },
-        { month: "2026-10", requests: null, reportedDays: 0, elapsedDays: 5, current: true },
+        { month: "2026-09", uniqueVisitors: 0, from: "2026-09-30", through: "2026-09-30", partial: true, current: false },
+        { month: "2026-10", uniqueVisitors: null, from: null, through: null, partial: true, current: true },
       ];
     } };
     if (id === "../lib/public-stats") return { readPublicStats: async (binding) => { assert.equal(binding, db); return snapshot; } };
@@ -186,12 +185,12 @@ test("public statistics are discoverable in the footer and llms.txt without chan
   assert.match(source, /overflow-x: auto/);
 });
 
-test("monthly requests appear above the 30-day summary with coverage and missing states", async () => {
+test("monthly visitor estimates appear above the 30-day summary with coverage and missing states", async () => {
   const { html } = await renderSnapshot(fixture());
   assert.ok(html.indexOf('id="monthly-heading"') < html.indexOf('class="stats-summary'));
   assert.match(html, /datetime="2026-09"[^>]*>Sep 26/);
   assert.match(html, /datetime="2026-10"[^>]*>Oct 26/);
   assert.match(html, /stats-month-bar stats-month-partial stats-month-zero[^>]*style="height:0%"/);
-  assert.match(text(html), /Sep 26 0 HTTP requests\. 1 of 30 days reported/);
+  assert.match(text(html), /Sep 26 0 estimated unique visitors\. 30 Sept? 2026 to 30 Sept? 2026/);
   assert.match(text(html), /Oct 26 Not reported/);
 });

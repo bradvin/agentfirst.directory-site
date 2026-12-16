@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { collectPublicStats } from '../src/lib/stats-collector.ts';
+import { collectPublicationStats } from '../src/lib/stats-collector.ts';
 import { verifyDeployedStats } from './verify-deployed-stats.mjs';
 import { createPreflightReporter } from './stats-preflight-diagnostics.mjs';
 import { validateCredentials, validateConfig, injectDatabase, validateRemoteDatabase, validateRemoteWorker, validateBootstrapSnapshot, createPrivateDirectory, prepareFiles } from './stats-deploy-helpers.mjs';
@@ -30,15 +30,17 @@ export async function deployStats({ env = process.env, fetcher = fetch, run = ru
       const gate = url.endsWith('/scripts/agentfirst-directory/settings') ? 'remote-worker-bindings' : 'remote-worker-domain';
       return reporter.forGate(gate)(url, init);
     });
-    // Same zone settings, whole-window edge aggregate and independent daily detail as scheduled refresh.
+    // Collect daily stats and monthly estimates before any production writes.
     let sourceRequest = 0;
-    const collected = await collectPublicStats(env, new Date(), (url, init) => {
+    const now = new Date();
+    const { snapshot: collected, months } = await collectPublicationStats(env, now, (url, init) => {
       const gate = ++sourceRequest === 1 ? 'source-settings' : 'source-query';
       return reporter.forGate(gate)(url, init);
     });
     phase = 'bootstrap-snapshot';
     const snapshot = validateBootstrapSnapshot(collected);
-    const files = prepareFiles(directory, snapshot, env);
+    const files = prepareFiles(directory, snapshot, env, now, months);
+    console.log(`Cloudflare returned visitor estimates for ${months.length} of the six displayed months.`);
     const deployEnv = { ...childEnv, CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN, CI: 'true', WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false' };
     // All prerequisites above are read-only. The first production mutation is here.
     phase = 'migration';

@@ -9,9 +9,9 @@ if (!["GET", "HEAD"].includes(Astro.request.method)) {
 }
 const now = new Date();
 const snapshot = await readPublicStats(env.DB, now);
-const months = await readTrafficMonths(env.DB, snapshot.daily, now);
+const months = await readTrafficMonths(env.DB, now);
 Astro.response.headers.set("Cache-Control", "public, max-age=300");
-const description = "Monthly HTTP requests and 30 days of visitor and request figures for agentfirst.directory.";
+const description = "Monthly unique visitor estimates and 30 days of visitor and request figures for agentfirst.directory.";
 const formatEstimate = (value: number | null) => value === null ? "Not reported" : new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(value);
 const formatDate = (value: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(value));
 const formatUpdate = (value: string) => `${formatDate(value)}, ${new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" }).format(new Date(value))} UTC`;
@@ -25,8 +25,8 @@ const statusMessage = {
 const maxRequests = Math.max(1, ...snapshot.daily.map(d => d.requests ?? 0));
 const tableDays = [...snapshot.daily].reverse();
 const monthFormat = new Intl.DateTimeFormat("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
-const compactRequests = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
-const maxMonthlyRequests = Math.max(1, ...months.map(month => month.requests ?? 0));
+const compactVisitors = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const maxMonthlyVisitors = Math.max(1, ...months.map(month => month.uniqueVisitors ?? 0));
 ---
 <BaseLayout title={`Public traffic statistics | ${siteConfig.name}`} description={description} canonicalPath="/stats">
   <div class="shell-inner policy-shell stats-shell">
@@ -38,24 +38,23 @@ const maxMonthlyRequests = Math.max(1, ...months.map(month => month.requests ?? 
     </section>
     <section class="detail-panel policy-panel" aria-labelledby="monthly-heading">
       <h2 id="monthly-heading">Traffic by month</h2>
-      <p class="stats-month-intro">HTTP requests. Lighter bars show partial months.</p>
-      <ol class="stats-months" role="list" aria-label="Monthly HTTP requests, oldest to newest">
-        {months.map(({ month, requests, reportedDays, elapsedDays, current }) => {
-          const partial = current || reportedDays < elapsedDays;
-          const count = formatEstimate(requests);
-          const detail = requests === null ? count : [
-            `${count} HTTP requests`,
+      <p class="stats-month-intro">Unique visitor estimates include bots. Lighter bars show partial months.</p>
+      <ol class="stats-months" role="list" aria-label="Monthly unique visitor estimates, oldest to newest">
+        {months.map(({ month, uniqueVisitors, partial, current, from, through }) => {
+          const count = formatEstimate(uniqueVisitors);
+          const detail = uniqueVisitors === null ? count : [
+            `${count} estimated unique visitors`,
             current ? "Month to date" : null,
-            reportedDays < elapsedDays ? `${reportedDays} of ${elapsedDays} days reported` : null,
+            partial && from && through ? `${formatDate(from)} to ${formatDate(through)} (UTC)` : null,
           ].filter(Boolean).join(". ");
           return (
             <li class="stats-month" title={detail}>
               <div class="stats-month-column" aria-hidden="true">
-                {requests === null ? <span class="stats-month-missing">–</span> : (
-                  <div class:list={["stats-month-bar", { "stats-month-partial": partial, "stats-month-zero": requests === 0 }]}
-                    style={`height:${100 * requests / maxMonthlyRequests}%`}>
-                    <span class="stats-month-full-count">{requests < 10_000_000 ? count : compactRequests.format(requests)}</span>
-                    <span class="stats-month-compact-count">{requests < 100_000 ? count : compactRequests.format(requests)}</span>
+                {uniqueVisitors === null ? <span class="stats-month-missing">–</span> : (
+                  <div class:list={["stats-month-bar", { "stats-month-partial": partial, "stats-month-zero": uniqueVisitors === 0 }]}
+                    style={`height:${100 * uniqueVisitors / maxMonthlyVisitors}%`}>
+                    <span class="stats-month-full-count">{uniqueVisitors < 10_000_000 ? count : compactVisitors.format(uniqueVisitors)}</span>
+                    <span class="stats-month-compact-count">{uniqueVisitors < 100_000 ? count : compactVisitors.format(uniqueVisitors)}</span>
                   </div>
                 )}
               </div>
