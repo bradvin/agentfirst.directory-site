@@ -6,11 +6,10 @@ import { rmSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { getPlatformProxy } from 'wrangler';
-import { collectPublicStats } from '../src/lib/stats-collector.ts';
+import { collectPublicationStats } from '../src/lib/stats-collector.ts';
 import { completePeriod } from '../src/lib/public-stats.ts';
 import { createPrivateDirectory, prepareFiles, validateConfig, injectDatabase } from '../scripts/stats-deploy-helpers.mjs';
-import { edgeRaw, edgeRow, sourceResponse } from '../test/fixtures/edge-stats.mjs';
+import { edgeRaw, edgeRow, sourceResponse, aggregateResponse } from '../test/fixtures/edge-stats.mjs';
 const env = { CLOUDFLARE_API_TOKEN: 'FAKE_DEPLOY_TEST_NOT_A_CREDENTIAL', CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_D1_DATABASE_ID: '11111111-1111-1111-1111-111111111111', STATS_CF_API_TOKEN: 'FAKE_SOURCE_TEST_NOT_A_CREDENTIAL', STATS_CF_ACCOUNT_ID: 'a'.repeat(32) };
 env.STATS_CF_ZONE_ID = 'b'.repeat(32);
 const directory = createPrivateDirectory(tmpdir());
@@ -36,9 +35,11 @@ try {
   const now = new Date();
   const raw = edgeRaw([edgeRow(completePeriod(now).end)]);
   let queries = 0;
-  const snapshot = await collectPublicStats(env, now, async () => Response.json(sourceResponse(++queries, raw)));
-  assert.equal(queries, 3);
-  const files = prepareFiles(directory, snapshot, env, now);
+  const { snapshot, months } = await collectPublicationStats(env, now, async () => Response.json(
+    ++queries <= 3 ? sourceResponse(queries, raw) : aggregateResponse(edgeRaw([], 499, 277)),
+  ));
+  assert.ok(months.length >= 5);
+  const files = prepareFiles(directory, snapshot, env, now, months);
   run(['d1', 'migrations', 'apply', 'DB', '--local', '--persist-to', state]);
   run(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', files.sql]);
   // Reapply by the corrected database name: it must resolve to the same DB binding.
@@ -47,10 +48,15 @@ try {
   assert.equal(rows[0].results.length, 1); assert.equal(rows[0].results[0].id, 1);
   assert.equal(rows[0].results[0].snapshot, JSON.stringify(snapshot));
   assert.deepEqual(JSON.parse(rows[0].results[0].snapshot), snapshot);
+  const history = JSON.parse(run(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--command',
+    'SELECT month, period_start, period_end, unique_visitors FROM public_monthly_visitors ORDER BY month', '--json']));
+  assert.deepEqual(history[0].results, months.map(month => ({
+    month: month.month, period_start: month.from, period_end: month.to, unique_visitors: month.uniqueVisitors,
+  })));
   // Always fake values, including when an optional real read-only source env is provided.
   run(['deploy', '--dry-run', '--config', 'dist/server/wrangler.json', '--secrets-file', files.secrets, '--outdir', join(directory, 'dry-build')]);
-  console.log('PASS: exact bootstrap SQL through local D1 twice; singleton readback; actual --secrets-file dry-run with FAKE values only.');
-  let expected = snapshot;
+  console.log('PASS: exact bootstrap SQL through local D1 twice; daily snapshot and monthly estimates read back; actual --secrets-file dry-run with FAKE values only.');
+  const expected = snapshot;
   // Genuine source verification is a separate stdin/env-only script. This harness is always fake.
   run(['d1', 'execute', 'DB', '--local', '--persist-to', state, '--file', 'test/fixtures/seed-classifications.sql']);
   const probe = createServer();

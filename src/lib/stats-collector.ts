@@ -1,5 +1,5 @@
-import { DAY_MS, completePeriod, projectCloudflare, savePublicStats, zoneResult, exactKeys } from "./public-stats.ts";
-import { monthStart, reportedRequests, saveRequestHistory, type RequestDay } from "./stats-monthly.ts";
+import { DAY_MS, completePeriod, projectCloudflare, projectCloudflareTotals, savePublicStats, zoneResult, exactKeys } from "./public-stats.ts";
+import { monthWindows, saveVisitorMonths, utcDate } from "./stats-monthly.ts";
 
 export interface StatsCollectorEnv { DB: D1Database; STATS_CF_ACCOUNT_ID?: string; STATS_CF_ZONE_ID?: string; STATS_CF_API_TOKEN?: string }
 export const SETTINGS_QUERY = `query EdgeSettings($zoneTag: string) {
@@ -22,13 +22,6 @@ export const DAILY_QUERY = `query EdgeDaily($zoneTag: string, $from: Date, $to: 
     }
   } }
 }`;
-const HISTORY_QUERY = `query EdgeRequestHistory($zoneTag: string, $from: Date, $to: Date, $limit: uint64!) {
-  viewer { zones(filter: {zoneTag: $zoneTag}) {
-    daily: httpRequests1dGroups(limit: $limit, filter: {date_geq: $from, date_lt: $to}, orderBy: [date_ASC]) {
-      dimensions { date } sum { requests }
-    }
-  } }
-}`;
 export function statsVariables(zoneTag: string, now = new Date()) {
   const period = completePeriod(now);
   const to = new Date(Date.parse(period.end + "T00:00:00Z") + DAY_MS).toISOString().slice(0, 10);
@@ -43,7 +36,7 @@ export function validateSettings(payload: unknown) {
       !Number.isFinite(s.maxDuration) || s.maxDuration < 30 * DAY_MS / 1000 ||
       !Number.isFinite(s.notOlderThan) || s.notOlderThan < 30 * DAY_MS / 1000 ||
       !Number.isFinite(s.maxPageSize) || s.maxPageSize < 31) throw new Error("Required analytics coverage unavailable");
-  return { maxDuration: Number(s.maxDuration), notOlderThan: Number(s.notOlderThan), maxPageSize: Number(s.maxPageSize) };
+  return { maxDuration: Number(s.maxDuration), notOlderThan: Number(s.notOlderThan) };
 }
 async function graphql(token: string, query: string, variables: unknown, fetcher: typeof fetch): Promise<unknown> {
   const response = await fetcher("https://api.cloudflare.com/client/v4/graphql", {
@@ -75,47 +68,40 @@ export async function collectPublicStats(env: SourceEnv, now = new Date(), fetch
   return (await collectStats(env, now, fetcher)).snapshot;
 }
 
-function projectRequestHistory(payload: unknown, from: string, to: string, limit: number): RequestDay[] {
-  const { daily } = zoneResult(payload, ["daily"]);
-  if (!Array.isArray(daily) || daily.length >= limit) throw new Error("Invalid history size");
-
-  const seen = new Set<string>();
-  return daily.map(row => {
-    exactKeys(row, ["dimensions", "sum"]);
-    exactKeys(row.dimensions, ["date"]);
-    exactKeys(row.sum, ["requests"]);
-    const { date } = row.dimensions;
-    const { requests } = row.sum;
-    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < from || date >= to ||
-        new Date(date).toISOString().slice(0, 10) !== date || seen.has(date) ||
-        !Number.isSafeInteger(requests) || requests < 0) throw new Error("Invalid history row");
-    seen.add(date);
-    return { date, requests };
-  });
-}
-
-async function collectRequestHistory(stats: Awaited<ReturnType<typeof collectStats>>, now: Date, fetcher: typeof fetch) {
-  // The 30-day daily query already covers recent dates. Backfill only older dates
-  // still within the provider's retention window, with one spare row per query.
-  const { snapshot, settings, token, variables } = stats;
+async function collectVisitorMonths(stats: Awaited<ReturnType<typeof collectStats>>, now: Date, fetcher: typeof fetch) {
+  const { settings, token, variables, snapshot } = stats;
   const firstRetained = Math.ceil((now.getTime() - settings.notOlderThan * 1000) / DAY_MS) * DAY_MS;
-  const first = Math.max(monthStart(now, -5).getTime(), firstRetained);
-  const end = Date.parse(snapshot.period.start);
-  const chunkDays = Math.min(Math.floor(settings.maxDuration * 1000 / DAY_MS), Math.floor(settings.maxPageSize) - 1);
-  const queries = [];
-  for (let start = first; start < end; start += chunkDays * DAY_MS) {
-    const stop = Math.min(end, start + chunkDays * DAY_MS);
-    const from = new Date(start).toISOString().slice(0, 10);
-    const to = new Date(stop).toISOString().slice(0, 10);
-    const limit = (stop - start) / DAY_MS + 1;
-    queries.push(graphql(token, HISTORY_QUERY, { zoneTag: variables.zoneTag, from, to, limit }, fetcher)
-      .then(result => projectRequestHistory(result, from, to, limit)));
-  }
+  const maxWindow = Math.floor(settings.maxDuration * 1000 / DAY_MS) * DAY_MS;
+  const queries = monthWindows(now).flatMap(window => {
+    const start = Math.max(Date.parse(window.from), firstRetained);
+    const end = Math.min(Date.parse(window.to), start + maxWindow);
+    if (start >= end) return [];
+    const from = utcDate(start);
+    const to = utcDate(end);
+    const month = window.month;
 
-  const history = await Promise.allSettled(queries);
-  if (history.some(result => result.status === "rejected")) console.warn("Some public request history could not be refreshed.");
-  return [...reportedRequests(snapshot.daily), ...history.flatMap(result => result.status === "fulfilled" ? result.value : [])];
+    // Only reuse the 30-day estimate if both reporting boundaries match.
+    if (from === variables.from && to === variables.to && snapshot.totals.uniqueVisitors !== null) {
+      return [Promise.resolve({ month, from, to, uniqueVisitors: snapshot.totals.uniqueVisitors })];
+    }
+    return [graphql(token, STATS_QUERY, { zoneTag: variables.zoneTag, from, to }, fetcher).then(payload => {
+      const { totals } = zoneResult(payload, ["totals"]);
+      if (Array.isArray(totals) && totals.length === 0) return null;
+      const { uniqueVisitors } = projectCloudflareTotals(totals);
+      return { month, from, to, uniqueVisitors };
+    })];
+  });
+
+  const results = await Promise.allSettled(queries);
+  if (results.some(result => result.status === "rejected")) console.warn("Some monthly visitor estimates could not be refreshed.");
+  return results.flatMap(result => result.status === "fulfilled" && result.value !== null ? [result.value] : []);
 }
+
+export async function collectPublicationStats(env: SourceEnv, now = new Date(), fetcher: typeof fetch = fetch) {
+  const stats = await collectStats(env, now, fetcher);
+  return { snapshot: stats.snapshot, months: await collectVisitorMonths(stats, now, fetcher) };
+}
+
 export async function refreshPublicStats(env: StatsCollectorEnv, now = new Date(), fetcher: typeof fetch = fetch): Promise<boolean> {
   let stats: Awaited<ReturnType<typeof collectStats>>;
   try {
@@ -128,9 +114,9 @@ export async function refreshPublicStats(env: StatsCollectorEnv, now = new Date(
     return false;
   }
   try {
-    await saveRequestHistory(env.DB, await collectRequestHistory(stats, now, fetcher), now);
+    await saveVisitorMonths(env.DB, await collectVisitorMonths(stats, now, fetcher), now);
   } catch {
-    console.warn("Public request history could not be saved.");
+    console.warn("Monthly visitor estimates could not be saved.");
   }
   return true;
 }

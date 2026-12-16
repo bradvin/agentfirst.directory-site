@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { mkdtempSync, writeFileSync, chmodSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute } from 'node:path';
 import { decodeSnapshot, completePeriod } from '../src/lib/public-stats.ts';
+import { encodeVisitorMonths, UPSERT_VISITOR_MONTHS } from '../src/lib/stats-monthly.ts';
 
 export const PLACEHOLDER_DB = '00000000-0000-0000-0000-000000000000';
 const reject = () => { throw new Error('Stats deployment preflight rejected'); };
@@ -78,9 +79,12 @@ export function validateBootstrapSnapshot(value, now = new Date()) {
       now.getTime() - Date.parse(projected.refreshedAt) > 30 * 60_000) reject();
   return projected;
 }
-export function bootstrapSql(value, now = new Date()) {
+export function bootstrapSql(value, now = new Date(), months = []) {
   const safe = JSON.stringify(validateBootstrapSnapshot(value, now)).replaceAll("'", "''");
-  return `INSERT INTO public_stats (id, snapshot) VALUES (1, '${safe}') ON CONFLICT(id) DO UPDATE SET snapshot = excluded.snapshot;\n`;
+  const snapshot = `INSERT INTO public_stats (id, snapshot) VALUES (1, '${safe}') ON CONFLICT(id) DO UPDATE SET snapshot = excluded.snapshot;\n`;
+  if (!months.length) return snapshot;
+  const history = encodeVisitorMonths(months, now).replaceAll("'", "''");
+  return snapshot + UPSERT_VISITOR_MONTHS.replace('json_each(?)', () => `json_each('${history}')`).trim() + ';\n';
 }
 export function createPrivateDirectory(runnerTemp, repo = process.cwd()) {
   if (!runnerTemp || !isAbsolute(runnerTemp)) reject();
@@ -91,9 +95,9 @@ export function createPrivateDirectory(runnerTemp, repo = process.cwd()) {
   chmodSync(directory, 0o700);
   return directory;
 }
-export function prepareFiles(directory, snapshot, env, now = new Date()) {
+export function prepareFiles(directory, snapshot, env, now = new Date(), months = []) {
   validateCredentials(env);
-  const sql = bootstrapSql(snapshot, now);
+  const sql = bootstrapSql(snapshot, now, months);
   const files = { snapshot: join(directory, 'snapshot.json'), sql: join(directory, 'bootstrap.sql'), secrets: join(directory, 'worker-secrets.json') };
   const values = [JSON.stringify(snapshot), sql, JSON.stringify({ STATS_CF_API_TOKEN: env.STATS_CF_API_TOKEN, STATS_CF_ACCOUNT_ID: env.STATS_CF_ACCOUNT_ID, STATS_CF_ZONE_ID: env.STATS_CF_ZONE_ID })];
   for (const [i, file] of Object.values(files).entries()) writeFileSync(file, values[i], { mode: 0o600, flag: 'wx' });

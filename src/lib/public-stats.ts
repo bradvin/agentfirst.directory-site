@@ -76,11 +76,17 @@ export function unavailableStats(now = new Date()): PublicStats {
   const period = completePeriod(now);
   return snapshot(period, dates(period).map(date => ({ date, uniqueVisitors: null, requests: null, sampleInterval: null })), { uniqueVisitors: null, requests: null, complete: false }, null, false, now);
 }
+export function projectCloudflareTotals(rows: unknown) {
+  if (!Array.isArray(rows) || rows.length !== 1) throw new Error("Missing full-window aggregate");
+  const [total] = rows;
+  exactKeys(total, ["sum", "uniq"]);
+  exactKeys(total.sum, ["requests"]);
+  exactKeys(total.uniq, ["uniques"]);
+  return { uniqueVisitors: metric(total.uniq.uniques), requests: metric(total.sum.requests), complete: true };
+}
 export function projectCloudflare(payload: unknown, period = completePeriod(), now = new Date()): PublicStats {
   const zone = zoneResult(payload, ["totals", "daily"]);
-  if (!Array.isArray(zone.totals) || zone.totals.length !== 1) throw new Error("Missing full-window aggregate");
-  const total = zone.totals[0]; exactKeys(total, ["sum", "uniq"]); exactKeys(total.sum, ["requests"]); exactKeys(total.uniq, ["uniques"]);
-  const totals = { uniqueVisitors: metric(total.uniq.uniques), requests: metric(total.sum.requests), complete: true };
+  const totals = projectCloudflareTotals(zone.totals);
   const rows = zone.daily;
   // 31 is a sentinel over the maximum 30 date groups; a full page is never silently accepted.
   if (!Array.isArray(rows) || rows.length >= 31) throw new Error("Invalid or truncated daily response");

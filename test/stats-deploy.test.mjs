@@ -7,7 +7,7 @@ import { validateCredentials, validateConfig, injectDatabase, validateRemoteData
 import { deployStats } from '../scripts/deploy-stats.mjs';
 import { collectPublicStats } from '../src/lib/stats-collector.ts';
 import { projectCloudflare, completePeriod } from '../src/lib/public-stats.ts';
-import { edgeRow, edgeRaw, sourceResponse } from './fixtures/edge-stats.mjs';
+import { edgeRow, edgeRaw, sourceResponse, aggregateResponse } from './fixtures/edge-stats.mjs';
 const env = { CLOUDFLARE_API_TOKEN: 'FAKE_DEPLOY_ONLY', CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), CLOUDFLARE_D1_DATABASE_ID: '11111111-1111-1111-1111-111111111111', STATS_CF_API_TOKEN: 'FAKE_READ_ONLY', STATS_CF_ACCOUNT_ID: 'a'.repeat(32), GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_REPOSITORY: 'bradvin/agentfirst.directory-site' };
 const source = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
 const now = new Date();
@@ -104,7 +104,7 @@ test('orchestration: source/config gates before mutations, exact SQL/readback/de
     process.chdir(repo);
     for (const failure of ['credentials', 'config', 'identity', 'source', 'empty', 'build', 'migration', 'bootstrap', 'readback', 'deploy', 'verify', null]) {
       writeFileSync('wrangler.jsonc', JSON.stringify(failure === 'config' ? { ...source, name: 'other' } : source));
-      const calls = []; let request = 0; let filesSnapshot;
+      const calls = []; const months = []; let request = 0; let filesSnapshot;
       const fetcher = async (url, init) => {
         calls.push('fetch');
         if (url.includes('/d1/database/')) return Response.json({ success: failure !== 'identity', result: { uuid: env.CLOUDFLARE_D1_DATABASE_ID, name: 'agentfirst' } });
@@ -113,7 +113,10 @@ test('orchestration: source/config gates before mutations, exact SQL/readback/de
         if (failure === 'source') throw Error('PRIVATE');
         assert.equal(init.headers.Authorization, `Bearer ${env.STATS_CF_API_TOKEN}`);
         const empty = edgeRaw([]); empty.data.viewer.zones[0].totals = [];
-        return Response.json(sourceResponse(++request, failure === 'empty' ? empty : raw));
+        if (++request <= 3) return Response.json(sourceResponse(request, failure === 'empty' ? empty : raw));
+        const { from, to } = JSON.parse(init.body).variables;
+        months.push({ month: from.slice(0, 7), from, to, uniqueVisitors: 444 });
+        return Response.json(aggregateResponse(edgeRaw([], 999, 444)));
       };
       const run = (command, args, childEnv) => {
         const phase = command === 'npm' ? 'build' : args.includes('migrations') ? 'migration' : args.includes('--file') ? 'bootstrap' : args.includes('--command') ? 'readback' : 'deploy';
@@ -133,7 +136,8 @@ test('orchestration: source/config gates before mutations, exact SQL/readback/de
           const file = args[args.indexOf('--file')+1];
           const dir = file.slice(0, file.lastIndexOf('/'));
           filesSnapshot = JSON.parse(readFileSync(join(dir, 'snapshot.json')));
-          assert.equal(readFileSync(file, 'utf8'), bootstrapSql(filesSnapshot));
+          assert.equal(readFileSync(file, 'utf8'), bootstrapSql(filesSnapshot, new Date(filesSnapshot.refreshedAt), months));
+          assert.match(readFileSync(file, 'utf8'), /INSERT INTO public_monthly_visitors/);
           assert.ok(args.includes(env.CLOUDFLARE_D1_DATABASE_ID));
         }
         if (phase === 'readback') return JSON.stringify([{ results: [{ snapshot: JSON.stringify(filesSnapshot) }] }]);
@@ -142,7 +146,11 @@ test('orchestration: source/config gates before mutations, exact SQL/readback/de
       };
       const operation = deployStats({ env: failure === 'credentials' ? { ...testEnv, STATS_CF_API_TOKEN: '' } : testEnv, fetcher, run, verify: async value => { calls.push('verify'); assert.deepEqual(value, filesSnapshot); if (failure === 'verify') throw Error('PRIVATE'); } });
       if (failure) await assert.rejects(operation, error => /Stats deployment failed at/.test(error.message) && !error.message.includes('PRIVATE') && !error.cause);
-      else { await operation; assert.deepEqual(calls, ['build', 'fetch', 'fetch', 'fetch', 'fetch', 'fetch', 'fetch', 'migration', 'bootstrap', 'readback', 'deploy', 'verify']); }
+      else {
+        await operation;
+        assert.ok(months.length >= 4);
+        assert.deepEqual(calls, ['build', ...Array(6 + months.length).fill('fetch'), 'migration', 'bootstrap', 'readback', 'deploy', 'verify']);
+      }
       if (['credentials','config','identity','source','empty','build'].includes(failure)) assert.ok(!calls.includes('migration'));
       assert.deepEqual(readdirSync(testEnv.RUNNER_TEMP), []);
     }

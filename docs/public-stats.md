@@ -49,11 +49,11 @@ The accessible page retains status metadata, responsive request chart with disti
 
 The chart remains chronological (oldest left, newest right); the table presents all 30 dates newest first without changing the stored/JSON ordering. Each full-height chart day exposes its date and values on hover, focus, or touch, including missing dates and measured zeros. Left/right arrows, Home, and End move keyboard focus; Tab reaches the table. Escape, leaving both the day and popup (unless still focused), an outside tap, or a second tap dismisses the single popup. The accessible table remains the no-JavaScript fallback.
 
-## Monthly HTTP requests
+## Monthly unique visitor estimates
 
-The top of `/stats` shows the current UTC calendar month and the previous five months. It sums reported daily HTTP requests, including automated traffic. The current month excludes today. Months with gaps show how many completed days were reported. A month with zero measured requests is distinct from a month without any measurements.
+The chart shows the current UTC calendar month through yesterday and the five preceding months. Each value is Cloudflare's whole-range visitor estimate for the dates available in that month. It includes automated traffic and uses the same metric as the 30-day summary. If retention or the API query limit clips a month, the chart displays the measured date range with a lighter bar. Empty results are missing rather than zero.
 
-The daily scheduled refresh saves validated request counts by date in D1. It also backfills older dates in the displayed window within the source dataset's reported limits. Successful ranges are saved independently of missing or failed ranges, and a refresh only overwrites an existing count when a later capture reports that date. Before the first scheduled backfill, the page uses dates already in the current snapshot. The 30-day JSON contract is unchanged.
+Deployment queries and seeds the six-month window before publishing the Worker. The scheduled refresh keeps those estimates current and retains the widest measured interval for each month if a later result covers fewer days. The 30-day JSON contract remains unchanged.
 
 ## Deployment and credentials
 
