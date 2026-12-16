@@ -49,6 +49,12 @@ The accessible page retains status metadata, responsive request chart with disti
 
 The chart remains chronological (oldest left, newest right); the table presents all 30 dates newest first without changing the stored/JSON ordering. Each full-height chart day exposes its date and values on hover, focus, or touch, including missing dates and measured zeros. Left/right arrows, Home, and End move keyboard focus; Tab reaches the table. Escape, leaving both the day and popup (unless still focused), an outside tap, or a second tap dismisses the single popup. The accessible table remains the no-JavaScript fallback.
 
+## Monthly HTTP requests
+
+The top of `/stats` shows the current UTC calendar month and the previous five months. It sums reported daily HTTP requests, including automated traffic. The current month excludes today. Months with gaps show how many completed days were reported. A month with zero measured requests is distinct from a month without any measurements.
+
+The daily scheduled refresh saves validated request counts by date in D1. It also backfills older dates in the displayed window within the source dataset's reported limits. Successful ranges are saved independently of missing or failed ranges, and a refresh only overwrites an existing count when a later capture reports that date. Before the first scheduled backfill, the page uses dates already in the current snapshot. The 30-day JSON contract is unchanged.
+
 ## Deployment and credentials
 
 The existing Worker `agentfirst-directory`, D1 database name `agentfirst`, custom domain, and daily `15 3 * * *` schedule are unchanged. The private runtime database UUID remains injected by Actions, not committed. `CLOUDFLARE_API_TOKEN` is the deployment credential; the source credential never performs writes.

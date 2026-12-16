@@ -46,6 +46,14 @@ async function renderSnapshot(snapshot) {
     if (id === "cloudflare:workers") return { env: { DB: db } };
     if (id === "../layouts/BaseLayout.astro") return { __esModule: true, default: layout };
     if (id === "../lib/site") return { siteConfig: { name: "Agent First Directory" } };
+    if (id === "../lib/stats-monthly") return { readTrafficMonths: async (binding, daily) => {
+      assert.equal(binding, db);
+      assert.equal(daily, snapshot.daily);
+      return [
+        { month: "2026-09", requests: 0, reportedDays: 1, elapsedDays: 30, current: false },
+        { month: "2026-10", requests: null, reportedDays: 0, elapsedDays: 5, current: true },
+      ];
+    } };
     if (id === "../lib/public-stats") return { readPublicStats: async (binding) => { assert.equal(binding, db); return snapshot; } };
     throw new Error(`Unexpected stats page dependency: ${id}`);
   };
@@ -176,4 +184,14 @@ test("public statistics are discoverable in the footer and llms.txt without chan
   assert.match(llms, /https:\/\/agentfirst\.directory\/api\/tools\.json/);
   assert.match(source, /\.stats-table-scroll:focus-visible/);
   assert.match(source, /overflow-x: auto/);
+});
+
+test("monthly requests appear above the 30-day summary with coverage and missing states", async () => {
+  const { html } = await renderSnapshot(fixture());
+  assert.ok(html.indexOf('id="monthly-heading"') < html.indexOf('class="stats-summary'));
+  assert.match(html, /datetime="2026-09"[^>]*>Sep 26/);
+  assert.match(html, /datetime="2026-10"[^>]*>Oct 26/);
+  assert.match(html, /stats-month-bar stats-month-partial stats-month-zero[^>]*style="height:0%"/);
+  assert.match(text(html), /Sep 26 0 HTTP requests\. 1 of 30 days reported/);
+  assert.match(text(html), /Oct 26 Not reported/);
 });
