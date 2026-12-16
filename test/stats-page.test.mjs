@@ -189,6 +189,9 @@ test("public statistics are discoverable in the footer and llms.txt without chan
 test("monthly requests appear above the 30-day summary with coverage and missing states", async () => {
   const { html } = await renderSnapshot(fixture());
   assert.ok(html.indexOf('id="monthly-heading"') < html.indexOf('class="stats-summary'));
-  assert.match(html, /datetime="2026-09"[^>]*>Sept? 2026/);
-  assert.match(text(html), /Sept? 2026 0 1 of 30 days Oct 2026 Month to date Not reported/);
+  assert.match(html, /datetime="2026-09"[^>]*>Sep 26/);
+  assert.match(html, /datetime="2026-10"[^>]*>Oct 26/);
+  assert.match(html, /stats-month-bar stats-month-partial stats-month-zero[^>]*style="height:0%"/);
+  assert.match(text(html), /Sep 26 0 HTTP requests\. 1 of 30 days reported/);
+  assert.match(text(html), /Oct 26 Not reported/);
 });
